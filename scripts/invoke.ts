@@ -20,7 +20,7 @@ try {
     .command('tabs', 'Inspect browser tabs', tabs => addTabsCommands(tabs).demandCommand())
     .command(
       'get-session <target>',
-      'Open a tab and extract its session credential',
+      "Extract a tab's session credential; a URL with no open tab opens one and closes it afterwards",
       command => command
         .positional('target', { type: 'string', demandOption: true, describe: 'Tab number or URL' })
         .option('json', { type: 'boolean', default: false, describe: 'Print metadata as JSON' }),

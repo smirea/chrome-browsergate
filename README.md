@@ -39,7 +39,7 @@ scripts/invoke get-session https://subscription.cookunity.com/home
 scripts/invoke get-session 4 --json
 ```
 
-The plain command writes only the credential, so it can be piped to another script. `--json` also shows the tab, strategy, credential type, and source.
+The plain command writes only the credential, so it can be piped to another script. When the target is a URL with no open tab, the command opens one, closes it when it finishes (even on failure), and gives focus back to the tab that was active before. `automations run` does the same. `--json` also shows the tab, strategy, credential type, and source.
 
 CookUnity has a dedicated strategy in `src/session-strategies.ts`. It briefly attaches Chrome's network debugger, reloads the selected CookUnity tab, captures the bearer token from its outgoing API request, and immediately detaches. Chrome may show its standard debugging banner during those few seconds. Other sites use the same Authorization-header capture, then storage and cookie fallbacks. Add domain-specific behavior to the same file when a site needs it.
 

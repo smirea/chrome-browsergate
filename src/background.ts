@@ -148,7 +148,10 @@ async function listTabs(): Promise<TabsListResult> {
 }
 
 async function getSession(target: string): Promise<SessionResult> {
-  const tab = await resolveTab(target);
+  return withTab(target, extractSession);
+}
+
+async function extractSession(tab: BrowserTab): Promise<SessionResult> {
   if (!/^https?:/.test(tab.url)) throw new Error(`Cannot extract a session from ${tab.url || 'this tab'}.`);
   await activateTab(tab);
   const strategy = strategyForUrl(tab.url);
@@ -271,33 +274,62 @@ async function readPageStorage(tabId: number): Promise<StorageEntry[]> {
   }
 }
 
-async function resolveTab(target?: string): Promise<BrowserTab> {
+/**
+ * Runs `use` on the target tab. A tab opened here only for this command is closed afterwards, success or not, and the
+ * tab that was active before it gets focus back.
+ */
+async function withTab<T>(target: string | undefined, use: (tab: BrowserTab) => Promise<T>): Promise<T> {
+  const [previous] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  const { tab, opened } = await resolveTab(target);
+  try {
+    return await use(tab);
+  } finally {
+    if (opened) await closeOpenedTab(tab.id, previous?.id);
+  }
+}
+
+async function closeOpenedTab(tabId: number, previousId: number | undefined): Promise<void> {
+  try {
+    await chrome.tabs.remove(tabId);
+  } catch {}
+  if (previousId === undefined) return;
+  try {
+    await chrome.tabs.update(previousId, { active: true });
+  } catch {}
+}
+
+async function resolveTab(target?: string): Promise<{ tab: BrowserTab; opened: boolean }> {
   const listed = await listTabs();
   if (!target) {
     const focusedWindow = listed.windows.find(window => window.focused);
     const active = listed.tabs.find(tab => tab.active && tab.windowId === focusedWindow?.id)
       ?? listed.tabs.find(tab => tab.active);
     if (!active) throw new Error('No active tab found.');
-    return active;
+    return { tab: active, opened: false };
   }
 
   if (/^\d+$/.test(target)) {
     const number = Number(target);
     const tab = listed.tabs[number - 1];
     if (!tab) throw new Error(`Tab ${number} does not exist. Run \"invoke tabs list\" again.`);
-    return tab;
+    return { tab, opened: false };
   }
 
   const url = normalizeUrl(target);
   const existing = listed.tabs.find(tab => stripHash(tab.url) === stripHash(url));
-  if (existing) return existing;
+  if (existing) return { tab: existing, opened: false };
   const created = await chrome.tabs.create({ url, active: true });
   if (created.id === undefined) throw new Error(`Chrome could not open ${url}.`);
-  await waitUntilLoaded(created.id);
-  const refreshed = await listTabs();
-  const tab = refreshed.tabs.find(candidate => candidate.id === created.id);
-  if (!tab) throw new Error(`Chrome opened ${url}, but the tab disappeared.`);
-  return tab;
+  try {
+    await waitUntilLoaded(created.id);
+    const refreshed = await listTabs();
+    const tab = refreshed.tabs.find(candidate => candidate.id === created.id);
+    if (!tab) throw new Error(`Chrome opened ${url}, but the tab disappeared.`);
+    return { tab, opened: true };
+  } catch (error) {
+    await closeOpenedTab(created.id, undefined);
+    throw error;
+  }
 }
 
 async function activateTab(tab: BrowserTab): Promise<void> {
@@ -335,10 +367,11 @@ async function runMatchingAutomations(tabId: number, url: string): Promise<void>
 async function runAutomationCommand(id: string, target?: string): Promise<{ id: string; tab: BrowserTab }> {
   const automation = automations.find(candidate => candidate.id === id);
   if (!automation) throw new Error(`Unknown automation \"${id}\".`);
-  const tab = await resolveTab(target);
-  await activateTab(tab);
-  await executeAutomation(tab.id, tab.url, automation);
-  return { id, tab };
+  return withTab(target, async tab => {
+    await activateTab(tab);
+    await executeAutomation(tab.id, tab.url, automation);
+    return { id, tab };
+  });
 }
 
 async function executeAutomation(tabId: number, url: string, automation: BrowserAutomation): Promise<void> {

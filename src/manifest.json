@@ -3,6 +3,7 @@
   "name": "Browser Gate",
   "description": "Local bridge for controlling Chrome from scripts.",
   "version": "0.1.0",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA2bXn/nM40yfJ9gKAuOfHqLk0zSl/9+hzzTanC8phXAdy0IgXWSfL3a7hVw8VzjzKFWFA31xOWrI3CG3HemJ/+PvRnrFfZAXBm7RusGkHGzgTqPuzTi6Cx2CgGxpOg6XZeZMs7vNB2tK55cZUBSFqYwQaT+Uc9wTD0rva7ZgQw7y++AmarNTOzaURmrwiZC/e5zCntEEgCy1ReuVIAm2ZWCCtliPtsfddxzgRDof00UmD47G91xRaNhwAVDivVm9sTHnUjFgel7OtY3jMNv3Dyv3jNZHaf70at/lJ1eeH5JIpUp6WO4Vu/5z9JmCgZokgenRt8bkjevLDiXm4SgXJxQIDAQAB",
   "minimum_chrome_version": "120",
   "permissions": ["alarms", "cookies", "debugger", "scripting", "tabs"],
   "host_permissions": ["<all_urls>"],

@@ -2,7 +2,7 @@
 
 A local-only Chrome extension that lets scripts inspect tabs, fetch session credentials, and run TypeScript automations on matching URLs.
 
-The extension connects to a Bun WebSocket bridge on `127.0.0.1:17373`. There is no auth because the server only listens on localhost.
+The extension connects to a Bun WebSocket bridge on `127.0.0.1:17373`.
 
 ## Setup
 
@@ -11,7 +11,7 @@ bun install
 bun run install-extension
 ```
 
-On macOS the installer also registers the local bridge as a per-user LaunchAgent, so it is available after login without a terminal process. If Chrome is already open, the installer opens `chrome://extensions`. Enable Developer mode, click **Load unpacked**, and choose this repository's `dist` directory.
+On macOS the installer also registers the local bridge as a per-user LaunchAgent, so it is available after login without a terminal process. If the extension is not connected yet, the installer opens `chrome://extensions`. Enable Developer mode, remove any older Browser Gate entry, click **Load unpacked**, and choose this repository's `dist` directory. Chrome ignores `--load-extension` since version 137, so this click is needed once per Chrome profile.
 
 For development, leave this running:
 
@@ -20,6 +20,17 @@ bun run dev
 ```
 
 It rebuilds changed TypeScript and reloads the connected extension. The CLI starts the local bridge automatically when needed.
+
+## Security
+
+Any web page can open a WebSocket to `127.0.0.1`, so the bridge does not trust localhost alone:
+
+- Requests carrying an `Origin` header come from a browser. The bridge accepts only the extension's own `chrome-extension://<id>` origin, and only for the extension role. Every other origin gets a 403.
+- The extension id is pinned by the `key` in `src/manifest.json`, so it is the same in every checkout. The bridge derives the id from that key and refuses to start without it.
+- Local clients (`scripts/invoke`, `/reload`) send `Authorization: Bearer <token>`. The token is generated on first run into `~/.config/browser-gate/token` (mode 600) and read from there by the repo's client code. `/health` stays open so other tools can check whether the extension is connected.
+- Requests whose `Host` is not `127.0.0.1:17373` or `localhost:17373` are refused, which stops DNS-rebinding pages.
+
+To rotate the token, delete the file and restart the bridge: `launchctl kickstart -k gui/$(id -u)/com.local.browser-gate`.
 
 ## Tabs
 

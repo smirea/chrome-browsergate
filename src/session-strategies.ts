@@ -55,6 +55,15 @@ export const sessionStrategies: SessionStrategy[] = [
     cookieFirst: true,
   },
   {
+    // WHOOP's cookies are analytics; the session is the bearer token the web app sends to its API.
+    id: 'whoop',
+    domains: ['whoop.com'],
+    requestUrlPatterns: ['^https://api\\.prod\\.whoop\\.com/'],
+    storageKeyPatterns: [],
+    cookieNamePatterns: [],
+    cookieMode: 'none',
+  },
+  {
     id: 'cookunity',
     domains: ['cookunity.com'],
     requestUrlPatterns: ['^https://(?:[^/]+\\.)?cookunity\\.com/(?:sdui-service|subscription-back)/'],

@@ -11,6 +11,7 @@ import {
   type TabsListResult,
 } from './protocol';
 import {
+  defaultSessionStrategy,
   findCookieCredential,
   findStorageCredential,
   normalizeAuthorization,
@@ -187,7 +188,12 @@ async function extractSession(tab: BrowserTab): Promise<SessionResult> {
     return { tab, strategy: strategy.id, ...cookie };
   }
 
-  throw new Error(`No session credential was found for ${new URL(tab.url).hostname}. Add a domain strategy in src/session-strategies.ts.`);
+  const hostname = new URL(tab.url).hostname;
+  throw new Error(
+    strategy === defaultSessionStrategy
+      ? `No session credential was found for ${hostname}. Add a domain strategy in src/session-strategies.ts.`
+      : `No ${strategy.id} session credential was found (the tab ended on ${hostname}). Sign in to ${strategy.id} in Chrome, then rerun.`,
+  );
 }
 
 async function captureAuthorization(

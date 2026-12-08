@@ -1,8 +1,21 @@
+export interface StorageLocation {
+  area: StorageEntry['area'];
+  key: string;
+  path: string[];
+}
+
 export interface SessionStrategy {
   id: string;
   domains: string[];
   requestUrlPatterns: string[];
+  /** Lowercase request headers that carry the credential. Defaults to `authorization`. */
+  requestHeaderNames?: string[];
   storageKeyPatterns: string[];
+  /**
+   * The one place the site keeps its credential. It is read before any request capture, and nothing else in storage is
+   * scanned, so a signed-out tab yields no credential instead of some other token-shaped value.
+   */
+  storageLocation?: StorageLocation;
   cookieNamePatterns: string[];
   cookieMode: 'none' | 'matching' | 'all';
   cookieFirst?: boolean;
@@ -17,6 +30,12 @@ export interface StorageEntry {
 export interface CookieEntry {
   name: string;
   value: string;
+}
+
+export interface HeaderCredential {
+  token: string;
+  tokenType: 'bearer' | 'value';
+  source: 'authorization-header' | 'request-header';
 }
 
 export interface CredentialMatch {
@@ -71,6 +90,18 @@ export const sessionStrategies: SessionStrategy[] = [
     cookieNamePatterns: [],
     cookieMode: 'none',
   },
+  {
+    // Zindi's web app persists only its `cookie` reducer (redux-persist, so a JSON string inside the JSON root) and
+    // sends the token from it to api.zindi.world as an `auth-token` header. It sets no session cookie.
+    id: 'zindi',
+    domains: ['zindi.world', 'zindi.africa'],
+    requestUrlPatterns: ['^https://api\\.zindi\\.(?:world|africa)/'],
+    requestHeaderNames: ['auth-token'],
+    storageKeyPatterns: [],
+    storageLocation: { area: 'local-storage', key: 'persist:primary', path: ['cookie', 'auth_token'] },
+    cookieNamePatterns: [],
+    cookieMode: 'none',
+  },
 ];
 
 export const defaultSessionStrategy: SessionStrategy = {
@@ -95,19 +126,34 @@ export function requestMatchesStrategy(url: string, strategy: SessionStrategy): 
   return strategy.requestUrlPatterns.some(pattern => new RegExp(pattern, 'i').test(url));
 }
 
-export function normalizeAuthorization(value: string): { token: string; tokenType: 'bearer' | 'value' } | null {
-  const trimmed = value.trim();
-  if (!trimmed) return null;
-  const bearer = trimmed.match(/^Bearer\s+(.+)$/i);
-  return bearer
-    ? { token: bearer[1].trim(), tokenType: 'bearer' }
-    : { token: trimmed, tokenType: 'value' };
+export function findHeaderCredential(
+  headers: Record<string, unknown>,
+  strategy: SessionStrategy,
+): HeaderCredential | null {
+  const names = strategy.requestHeaderNames ?? ['authorization'];
+  for (const [name, value] of Object.entries(headers)) {
+    const header = name.toLowerCase();
+    if (!names.includes(header) || typeof value !== 'string') continue;
+    const trimmed = value.trim();
+    if (!trimmed) continue;
+    const source = header === 'authorization' ? 'authorization-header' : 'request-header';
+    const bearer = trimmed.match(/^Bearer\s+(.+)$/i);
+    return bearer
+      ? { token: bearer[1].trim(), tokenType: 'bearer', source }
+      : { token: trimmed, tokenType: 'value', source };
+  }
+  return null;
 }
 
 export function findStorageCredential(
   entries: StorageEntry[],
   strategy: SessionStrategy,
 ): CredentialMatch | null {
+  if (strategy.storageLocation) {
+    const token = credentialAtLocation(entries, strategy.storageLocation);
+    return token ? { token, source: strategy.storageLocation.area, tokenType: 'value' } : null;
+  }
+
   const patterns = strategy.storageKeyPatterns.map(pattern => new RegExp(pattern, 'i'));
   const ordered = [...entries].sort(
     (left, right) => keyRank(left.key, patterns) - keyRank(right.key, patterns),
@@ -136,6 +182,22 @@ export function findCookieCredential(
     source: 'cookie',
     tokenType: 'cookie',
   };
+}
+
+function credentialAtLocation(entries: StorageEntry[], location: StorageLocation): string | null {
+  let value: unknown = entries.find(entry => entry.area === location.area && entry.key === location.key)?.value;
+  for (const segment of location.path) {
+    if (typeof value === 'string') {
+      try {
+        value = JSON.parse(value) as unknown;
+      } catch {
+        return null;
+      }
+    }
+    if (value === null || typeof value !== 'object') return null;
+    value = (value as Record<string, unknown>)[segment];
+  }
+  return typeof value === 'string' && value.trim() ? value.trim() : null;
 }
 
 function keyRank(key: string, patterns: RegExp[]): number {

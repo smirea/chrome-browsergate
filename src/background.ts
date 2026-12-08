@@ -13,10 +13,11 @@ import {
 import {
   defaultSessionStrategy,
   findCookieCredential,
+  findHeaderCredential,
   findStorageCredential,
-  normalizeAuthorization,
   requestMatchesStrategy,
   strategyForUrl,
+  type HeaderCredential,
   type SessionStrategy,
   type StorageEntry,
 } from './session-strategies';
@@ -165,15 +166,16 @@ async function extractSession(tab: BrowserTab): Promise<SessionResult> {
     }
   }
 
-  const authorization = await captureAuthorization(tab.id, strategy);
-  if (authorization) {
-    return {
-      tab,
-      strategy: strategy.id,
-      token: authorization.token,
-      tokenType: authorization.tokenType,
-      source: 'authorization-header',
-    };
+  if (strategy.storageLocation) {
+    const stored = findStorageCredential(await readPageStorage(tab.id), strategy);
+    if (stored) {
+      return { tab, strategy: strategy.id, ...stored };
+    }
+  }
+
+  const header = await captureRequestHeader(tab.id, strategy);
+  if (header) {
+    return { tab, strategy: strategy.id, ...header };
   }
 
   const storage = await readPageStorage(tab.id);
@@ -196,15 +198,12 @@ async function extractSession(tab: BrowserTab): Promise<SessionResult> {
   );
 }
 
-async function captureAuthorization(
-  tabId: number,
-  strategy: SessionStrategy,
-): Promise<ReturnType<typeof normalizeAuthorization>> {
+async function captureRequestHeader(tabId: number, strategy: SessionStrategy): Promise<HeaderCredential | null> {
   const target: chrome.debugger.Debuggee = { tabId };
   const requestUrls = new Map<string, string>();
   const extraHeaders = new Map<string, Record<string, unknown>>();
-  let finish: (value: ReturnType<typeof normalizeAuthorization>) => void = () => {};
-  const captured = new Promise<ReturnType<typeof normalizeAuthorization>>(resolve => {
+  let finish: (value: HeaderCredential | null) => void = () => {};
+  const captured = new Promise<HeaderCredential | null>(resolve => {
     const timer = setTimeout(() => resolve(null), 12_000);
     finish = value => {
       clearTimeout(timer);
@@ -213,11 +212,8 @@ async function captureAuthorization(
   });
   const inspect = (url: string | undefined, headers: Record<string, unknown> | undefined) => {
     if (!url || !headers || !requestMatchesStrategy(url, strategy)) return;
-    for (const [name, value] of Object.entries(headers)) {
-      if (name.toLowerCase() !== 'authorization' || typeof value !== 'string') continue;
-      const authorization = normalizeAuthorization(value);
-      if (authorization) finish(authorization);
-    }
+    const credential = findHeaderCredential(headers, strategy);
+    if (credential) finish(credential);
   };
   const listener = (source: chrome.debugger.DebuggerSession, method: string, rawParams?: object) => {
     if (source.tabId !== tabId || !rawParams) return;

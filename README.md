@@ -51,6 +51,14 @@ scripts/invoke get-session https://www.airbnb.com/trips --json
 
 The companion `~/code/scripts/airbnb.ts` command uses this connector only with `--refresh-session`. Its `reservations` and `wishlists` commands normally read Airbnb's API using credentials saved in the scripts repo's ignored `.env.local`, without opening browser tabs.
 
+Zindi reads its API token straight from the web app's `localStorage` (`persist:primary` → `cookie` → `auth_token`), also without attaching the debugger or reloading the tab. `zindi.africa` redirects to `zindi.world` and uses the same strategy:
+
+```sh
+scripts/invoke get-session https://zindi.world/competitions --json
+```
+
+The web app sends the token to `https://api.zindi.world/v1/...` as an `Auth-Token` header, and as an `auth_token=` query parameter on data-file downloads. Zindi's password login sits behind reCAPTCHA, so this is the only scripted way in. Competition pages are public: check a token against `/v1/me`, which answers 401 without one. If that storage entry is ever missing, the strategy falls back to capturing the `auth-token` header from a request to `api.zindi.world`, the way CookUnity's does. A strategy that knows exactly where a site keeps its credential declares it as `storageLocation`; nothing else in storage is scanned for it, so a signed-out tab ends in the sign-in hint instead of some other token-shaped value.
+
 ## Automations
 
 Automations live in `src/automations.ts` and are compiled into the extension. They run once whenever a matching URL finishes loading or changes through client-side navigation.

@@ -38,7 +38,7 @@ export interface SessionResult {
   strategy: string;
   token: string;
   tokenType: 'bearer' | 'cookie' | 'value';
-  source: 'authorization-header' | 'local-storage' | 'session-storage' | 'cookie';
+  source: 'authorization-header' | 'request-header' | 'local-storage' | 'session-storage' | 'cookie';
 }
 
 export interface AutomationSummary {

@@ -5,10 +5,12 @@ import path from 'node:path';
 
 import { BRIDGE_HTTP_URL } from '../src/protocol';
 import { buildExtension } from './build';
-import { ensureBridge } from './bridge-client';
+import { loadExtensionOrigin } from './bridge-auth';
+import { ensureBridge, requestExtensionReload } from './bridge-client';
 
 const root = path.resolve(import.meta.dir, '..');
 const extensionDirectory = path.join(root, 'dist');
+const BRIDGE_SOURCES = ['scripts/bridge.ts', 'scripts/bridge-auth.ts', 'src/protocol.ts', 'src/manifest.json'];
 const openBrowser = !Bun.argv.includes('--no-open');
 const extensionWasConnected = await extensionIsConnected();
 
@@ -22,7 +24,7 @@ const extensionConnected = health.extensionConnected
   || await waitForExtensionConnection(extensionWasConnected ? 120 : 50);
 
 if (extensionConnected) {
-  await fetch(`${BRIDGE_HTTP_URL}/reload`, { method: 'POST' });
+  await requestExtensionReload();
   await Bun.sleep(250);
   if (!await waitForExtensionConnection(120)) {
     throw new Error('Browser Gate was reloaded but did not reconnect to the local bridge.');
@@ -30,7 +32,7 @@ if (extensionConnected) {
   console.log('Browser Gate is already installed and has been reloaded.');
 } else {
   if (openBrowser) await openChrome(extensionDirectory);
-  else printManualInstall(extensionDirectory);
+  else await printManualInstall(extensionDirectory);
 }
 
 async function installLaunchAgent(): Promise<void> {
@@ -43,8 +45,7 @@ async function installLaunchAgent(): Promise<void> {
   const log = path.join(os.tmpdir(), 'browser-gate.log');
   const bridgePath = path.join(root, 'scripts/bridge.ts');
   const bridgeHasher = new Bun.CryptoHasher('sha256');
-  bridgeHasher.update(await Bun.file(bridgePath).arrayBuffer());
-  bridgeHasher.update(await Bun.file(path.join(root, 'src/protocol.ts')).arrayBuffer());
+  for (const file of BRIDGE_SOURCES) bridgeHasher.update(await Bun.file(path.join(root, file)).arrayBuffer());
   const bridgeHash = bridgeHasher.digest('hex');
   const contents = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -127,30 +128,18 @@ async function extensionIsConnected(): Promise<boolean> {
   }
 }
 
+// Branded Chrome ignores --load-extension since version 137, so loading the unpacked build is always a manual step.
 async function openChrome(directory: string): Promise<void> {
-  if (process.platform === 'darwin') {
-    const running = Bun.spawnSync(['pgrep', '-x', 'Google Chrome']).exitCode === 0;
-    if (!running) {
-      const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-      const process = Bun.spawn([chrome, `--load-extension=${directory}`], {
-        stdin: 'ignore',
-        stdout: 'ignore',
-        stderr: 'ignore',
-      });
-      process.unref();
-      console.log(`Started Chrome with Browser Gate loaded from ${directory}`);
-      return;
-    }
-    Bun.spawnSync(['open', '-a', 'Google Chrome', 'chrome://extensions']);
-  }
-
-  printManualInstall(directory);
+  if (process.platform === 'darwin') Bun.spawnSync(['open', '-a', 'Google Chrome', 'chrome://extensions']);
+  await printManualInstall(directory);
 }
 
-function printManualInstall(directory: string): void {
-  console.log(`Chrome is already running, so it cannot accept a new --load-extension flag.`);
-  console.log(`In chrome://extensions, enable Developer mode, click Load unpacked, and select:`);
+async function printManualInstall(directory: string): Promise<void> {
+  const extensionId = new URL(await loadExtensionOrigin()).host;
+  console.log('Browser Gate is not connected to the local bridge.');
+  console.log('In chrome://extensions, enable Developer mode, remove any older Browser Gate entry, click Load unpacked, and select:');
   console.log(directory);
+  console.log(`The loaded extension must show the id ${extensionId}; the bridge refuses any other.`);
 }
 
 function escapeXml(value: string): string {

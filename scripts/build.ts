@@ -2,7 +2,7 @@
 import { copyFile, mkdir, watch } from 'node:fs/promises';
 import path from 'node:path';
 
-import { BRIDGE_HTTP_URL } from '../src/protocol';
+import { requestExtensionReload } from './bridge-client';
 
 const root = path.resolve(import.meta.dir, '..');
 const sourceDirectory = path.join(root, 'src');
@@ -29,8 +29,10 @@ export async function buildExtension(): Promise<void> {
 
 async function reloadExtension(): Promise<void> {
   try {
-    await fetch(`${BRIDGE_HTTP_URL}/reload`, { method: 'POST', signal: AbortSignal.timeout(500) });
-  } catch {}
+    await requestExtensionReload();
+  } catch (error) {
+    console.warn(`Could not reload the extension: ${error instanceof Error ? error.message : error}`);
+  }
 }
 
 async function main(): Promise<void> {

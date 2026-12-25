@@ -5,12 +5,12 @@ import path from 'node:path';
 
 import { BRIDGE_HTTP_URL } from '../src/protocol';
 import { buildExtension } from './build';
-import { ensureBridge } from './bridge-client';
+import { ensureBridge, getHealth } from './bridge-client';
 
 const root = path.resolve(import.meta.dir, '..');
 const extensionDirectory = path.join(root, 'dist');
 const openBrowser = !Bun.argv.includes('--no-open');
-const extensionWasConnected = await extensionIsConnected();
+const extensionWasConnected = (await getHealth())?.extensionConnected === true;
 
 await buildExtension();
 if (process.platform === 'darwin') {
@@ -94,37 +94,17 @@ async function installLaunchAgent(): Promise<void> {
 
 async function waitForInstalledBridge(): Promise<void> {
   for (let attempt = 0; attempt < 30; attempt += 1) {
-    try {
-      const response = await fetch(`${BRIDGE_HTTP_URL}/health`, { signal: AbortSignal.timeout(200) });
-      if (response.ok) return;
-    } catch {}
+    if (await getHealth()) return;
     await Bun.sleep(100);
   }
 }
 
 async function waitForExtensionConnection(attempts: number): Promise<boolean> {
   for (let attempt = 0; attempt < attempts; attempt += 1) {
-    try {
-      const response = await fetch(`${BRIDGE_HTTP_URL}/health`, { signal: AbortSignal.timeout(200) });
-      if (response.ok) {
-        const status = await response.json() as { extensionConnected?: boolean };
-        if (status.extensionConnected) return true;
-      }
-    } catch {}
+    if ((await getHealth())?.extensionConnected) return true;
     await Bun.sleep(100);
   }
   return false;
-}
-
-async function extensionIsConnected(): Promise<boolean> {
-  try {
-    const response = await fetch(`${BRIDGE_HTTP_URL}/health`, { signal: AbortSignal.timeout(200) });
-    if (!response.ok) return false;
-    const status = await response.json() as { extensionConnected?: boolean };
-    return status.extensionConnected === true;
-  } catch {
-    return false;
-  }
 }
 
 async function openChrome(directory: string): Promise<void> {

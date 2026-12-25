@@ -75,7 +75,7 @@ async function waitForExtension(): Promise<void> {
   }
 }
 
-async function getHealth(): Promise<BridgeHealth | null> {
+export async function getHealth(): Promise<BridgeHealth | null> {
   try {
     const response = await fetch(`${BRIDGE_HTTP_URL}/health`, { signal: AbortSignal.timeout(250) });
     return response.ok ? (await response.json()) as BridgeHealth : null;
